@@ -16,6 +16,7 @@ Older strict metric descriptor mappings may reject the field during ingestion.
 - Kernel with `CONFIG_DEBUG_INFO_BTF=y` (provides `/sys/kernel/btf/vmlinux`)
 - bpftrace >= 0.20 (for `nsecs(realtime)`)
 - Fedora 43+ or equivalent with `bpftrace`, `libbpf`, `libbpf-devel`, `bpftool`, `clang` available via dnf
+- tracefs mounted in the profiler engine's mount namespace (`bpftools-start` mounts it if absent; bpftrace reads kernel function info from it — required even for BTF/fentry probes)
 
 ## Subtools
 
@@ -24,6 +25,8 @@ Subtools are selected with `--subtools <comma-separated-list>` passed to `bpftoo
 | Subtool | Source | Metrics |
 |---------|--------|---------|
 | `tcp-window` | `tcp:tcp_probe` tracepoint | `snd-cwnd`, `ssthresh`, `snd-wnd`, `srtt`, `rcv-wnd` per TCP flow |
+| `tx-burst` | `net:net_dev_queue` tracepoint | per-packet enqueue timestamps/lengths |
+| `rx-dim` | `fentry:mlx5e_rx_dim_work` | DIM profile steps (timestamps, profile ix, mode, tune state) |
 
 ### tcp-window
 
@@ -61,6 +64,18 @@ Multiple subtools:
 ```json
 { "arg": "subtools", "val": "tcp-window,tx-burst" }
 ```
+
+### rx-dim
+
+Records every `mlx5e_rx_dim_work()` invocation — the mlx5e receive-queue Dynamic Interrupt Moderation work function. Each invocation is one DIM profile step; an early burst of steps followed by silence means DIM walked to its profile and parked there. Reads `struct dim` directly from kernel BTF (requires `CONFIG_DEBUG_INFO_BTF=y` and mlx5_core).
+
+Output format (one line per step, not CDM-indexed; parse with `bpftrace-boot-epoch-ms.txt` to get wall-clock times):
+
+```
+nsecs cpu profile_ix mode tune_state steps_right steps_left tired
+```
+
+`profile_ix` indexes the device's CQ-moderation profile table (mlx5e: ix0=2µs/256, ix1=8µs/128, ix2=16µs/64, ix3=32µs/64, ix4=64µs/64).
 
 ## Adding a new subtool
 
