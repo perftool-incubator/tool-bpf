@@ -22,6 +22,10 @@
             {
                 "src": "%tool-dir%/subtools/tx-burst.bt",
                 "dest": "/usr/local/share/bpftools/subtools/"
+            },
+            {
+                "src": "%tool-dir%/subtools/rx-dim.bt",
+                "dest": "/usr/local/share/bpftools/subtools/"
             }
         ],
         "blacklist": [

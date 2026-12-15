@@ -62,6 +62,15 @@ if ! grep -q debugfs /proc/mounts; then
     mount -v -t debugfs none /sys/kernel/debug
 fi
 
+# bpftrace needs tracefs for kernel function info, even for BTF/fentry probes
+# (bpftrace 0.26 reads /sys/kernel/tracing/available_events at startup).
+# Mount it if the engine's mount namespace does not already have it.
+if ! grep -q tracefs /proc/mounts; then
+    echo "Mounting tracefs at /sys/kernel/tracing"
+    mkdir -p /sys/kernel/tracing
+    mount -v -t tracefs none /sys/kernel/tracing
+fi
+
 # Compute epoch-ms at boot for monotonic→epoch conversion in post-processor.
 # bpftrace nsecs is CLOCK_MONOTONIC (nanoseconds since boot), so:
 #   event_epoch_ms = boot_epoch_ms + event_nsecs / 1_000_000
@@ -92,6 +101,15 @@ for subtool in $(echo "$subtools" | sed -e 's/,/ /g'); do
                 2>&1 &
             pid=$!
             echo "tx-burst pid is $pid"
+            echo "$pid" >> bpftools-pids.txt
+            ;;
+        rx-dim)
+            echo "Starting bpftrace subtool: rx-dim"
+            bpftrace "${SUBTOOLS_DIR}/rx-dim.bt" \
+                > rx-dim-stdout.txt \
+                2>&1 &
+            pid=$!
+            echo "rx-dim pid is $pid"
             echo "$pid" >> bpftools-pids.txt
             ;;
         *)

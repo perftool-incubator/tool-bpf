@@ -8,9 +8,9 @@
     },
     "validations": {
         "subtool_list" : {
-            "description" : "comma-separated list of bpf subtools to run, any combination of tcp-window/tx-burst",
+            "description" : "comma-separated list of bpf subtools to run, any combination of tcp-window/tx-burst/rx-dim",
             "args" : [ "subtools" ],
-            "vals": "^(tcp-window|tx-burst)(,(tcp-window|tx-burst))*$"
+            "vals": "^(tcp-window|tx-burst|rx-dim)(,(tcp-window|tx-burst|rx-dim))*$"
         },
         "positive_integer" : {
             "description" : "a whole number greater than 0",

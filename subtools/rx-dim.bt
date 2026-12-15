@@ -1,0 +1,53 @@
+#!/usr/bin/bpftrace
+
+/*
+ * rx-dim: Trace invocations of mlx5e_rx_dim_work() (the mlx5e receive-queue
+ *         Dynamic Interrupt Moderation work function).
+ *
+ * Purpose: mlx5e_rx_dim_work() is invoked whenever the mlx5e DIM workqueue
+ * function runs — including evaluations that do not change the profile. The
+ * per-event rows carry the current DIM state (profile_ix, mode, tune_state,
+ * cumulative steps_right/steps_left). To detect actual profile steps, diff
+ * consecutive rows: a change in profile_ix/tune_state/steps_right/steps_left
+ * between two events marks one DIM step; identical runs of rows are
+ * non-changing evaluations. A handful of rows early in a run followed by
+ * silence (or by identical rows) means DIM parked at its profile.
+ *
+ * Output format (one line per step):
+ *   nsecs cpu profile_ix mode tune_state steps_right steps_left tired
+ *
+ *   nsecs        CLOCK_MONOTONIC nanoseconds (convert to epoch via boot-epoch-ms)
+ *   cpu          CPU the workqueue function ran on
+ *   profile_ix   index into the device's DIM profile table. For mlx5e the CQ
+ *                moderation table maps ix -> (usecs, frames):
+ *                ix0=2us/256, ix1=8us/128, ix2=16us/64, ix3=32us/64, ix4=64us/64.
+ *                The value at entry is the profile being applied.
+ *   mode         DIM_CQ_PERIOD_MODE_START_FROM_EQE (0) or START_FROM_CQE (1)
+ *   tune_state   enum dim_tune_state: DIM_PARKING_ON_TOP (0),
+ *                DIM_PARKING_TIRED (1), DIM_GOING_RIGHT (2),
+ *                DIM_GOING_LEFT (3)
+ *   steps_right  cumulative profile upgrades toward more coalescing
+ *   steps_left   cumulative profile downgrades toward less coalescing
+ *   tired        nonzero if DIM gave up stepping due to oscillation
+ *
+ * Requires: CONFIG_DEBUG_INFO_BTF=y (struct dim is read via BTF),
+ *           mlx5_core with mlx5e_rx_dim_work present in BTF,
+ *           tracefs mounted in the caller's mount namespace
+ *           (bpftrace reads kernel function info from /sys/kernel/tracing;
+ *            bpftools-start mounts it if absent).
+ */
+
+BEGIN
+{
+    printf("# nsecs cpu profile_ix mode tune_state steps_right steps_left tired\n");
+}
+
+fentry:mlx5e_rx_dim_work
+{
+    $dim = (struct dim *)(args.work - offsetof(struct dim, work));
+
+    printf("%llu %d %d %d %d %d %d %d\n",
+        nsecs, cpu,
+        $dim->profile_ix, $dim->mode, $dim->tune_state,
+        $dim->steps_right, $dim->steps_left, $dim->tired);
+}

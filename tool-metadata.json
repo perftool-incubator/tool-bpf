@@ -5,7 +5,7 @@
     }
   },
   "tool": "bpf",
-  "description": "Kernel-level tracing and performance analysis using bpftrace scripts (TCP congestion window, socket queueing, network burst analysis).",
+  "description": "Kernel-level tracing and performance analysis using bpftrace scripts (TCP congestion window, socket queueing, network burst analysis, DIM profile transitions).",
   "subtools": [
     {
       "name": "tcp-window",
@@ -34,6 +34,15 @@
       "cdm_indexed": false,
       "output_files": [
         "tx-burst-stdout.txt.xz",
+        "bpftrace-boot-epoch-ms.txt.xz"
+      ]
+    },
+    {
+      "name": "rx-dim",
+      "description": "Traces mlx5e_rx_dim_work() (the mlx5e receive-queue Dynamic Interrupt Moderation work function) with nanosecond timestamps and the resulting DIM profile index / mode / tune state, to observe when DIM steps and where it parks during receive-path tuning.",
+      "cdm_indexed": false,
+      "output_files": [
+        "rx-dim-stdout.txt.xz",
         "bpftrace-boot-epoch-ms.txt.xz"
       ]
     }
