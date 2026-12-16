@@ -19,6 +19,11 @@ Per TCP flow (src, sport, dst, dport breakouts):
   tcp-window:srtt          latency   avg   microseconds
   tcp-window:rcv-wnd       count     avg   bytes
 
+  rx-dim:profile-ix       count     avg   DIM profile index (mlx5e: ix0=2us/256 ... ix4=64us/64)
+  rx-dim:steps-right      count     sum   DIM profile steps toward more coalescing in the bin
+  rx-dim:steps-left       count     sum   DIM profile steps toward less coalescing in the bin
+  rx-dim:tired            boolean   max   nonzero if DIM gave up stepping due to oscillation
+
   sport/dport from tcp:tcp_probe are local/remote ports from the
   socket's perspective (local = bound port, remote = peer port).
 """
@@ -45,6 +50,7 @@ FILE_ID = "0"
 INTERVAL_MS = 1000  # bin per-event bpftrace data into 1-second CDM samples
 
 SOURCE_TCP_WINDOW = "tcp-window"
+SOURCE_RX_DIM = "rx-dim"
 
 
 def open_maybe_xz(path: str):
@@ -175,8 +181,107 @@ def process_tcp_window(log_file: str) -> None:
     print("Post-processing for tcp-window complete")
 
 
+
+def process_rx_dim(log_file: str) -> None:
+    print(f"Post-processing rx-dim: {log_file}")
+
+    boot_epoch_ms = _read_boot_epoch_ms()
+    print(f"boot_epoch_ms: {boot_epoch_ms}")
+
+    # key: (cpu, bin_start_ms) -> accumulators
+    # steps_right/steps_left are cumulative per DIM instance; deltas attribute
+    # each step to the bin containing the event where the counter changed.
+    # Deltas are tracked per CPU; this assumes one DIM instance per CPU (one
+    # pinned rx queue per interrupt), which is how the pinned benchmark
+    # topology works. If multiple instances shared a CPU, deltas would be
+    # under/over-counted; profile-ix/tired/events remain correct regardless.
+    bins: dict[tuple, dict] = {}
+    prev_counters: dict[int, tuple[int, int]] = {}
+
+    with open_maybe_xz(log_file) as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith(("Attached", "Attaching", "ERROR", "WARNING", "HINT")):
+                continue
+            parts = line.split()
+            if len(parts) != 8:
+                continue
+            try:
+                nsecs       = int(parts[0])
+                cpu         = int(parts[1])
+                profile_ix  = int(parts[2])
+                steps_right = int(parts[5])
+                steps_left  = int(parts[6])
+                tired       = int(parts[7])
+            except ValueError:
+                continue
+
+            ts_ms = boot_epoch_ms + nsecs // 1_000_000
+            bin_start_ms = (ts_ms // INTERVAL_MS) * INTERVAL_MS
+            b = bins.setdefault(
+                (cpu, bin_start_ms),
+                {"profile_sum": 0.0, "profile_count": 0, "steps_right": 0, "steps_left": 0, "tired": 0},
+            )
+            b["profile_sum"] += profile_ix
+            b["profile_count"] += 1
+            b["tired"] = max(b["tired"], tired)
+            prev = prev_counters.get(cpu)
+            if prev is not None:
+                pr, pl = prev
+                if steps_right >= pr:
+                    b["steps_right"] += steps_right - pr
+                if steps_left >= pl:
+                    b["steps_left"] += steps_left - pl
+            prev_counters[cpu] = (steps_right, steps_left)
+
+    if not bins:
+        print("WARNING: no rx-dim data found in output file")
+        return
+
+    CDM_METRICS = [
+        ("profile_ix",  "profile-ix",  "count",   "avg", []),
+        ("steps_right", "steps-right", "count",   "sum", []),
+        ("steps_left",  "steps-left",  "count",   "sum", []),
+        ("tired",       "tired",       "boolean", "max", []),
+    ]
+
+    for (cpu, bin_start_ms), b in sorted(bins.items()):
+        bin_end_ms = bin_start_ms + INTERVAL_MS
+        names = {"cpu": str(cpu)}
+        values = {
+            "profile_ix":  b["profile_sum"] / b["profile_count"],
+            "steps_right": float(b["steps_right"]),
+            "steps_left":  float(b["steps_left"]),
+            "tired":       float(1 if b["tired"] else 0),
+        }
+        for raw_name, cdm_type, cdm_class, cdm_agg, disallowed_aggregations in CDM_METRICS:
+            desc = {
+                "source":              SOURCE_RX_DIM,
+                "class":               cdm_class,
+                "type":                cdm_type,
+                "default-aggregation": cdm_agg,
+            }
+            if disallowed_aggregations:
+                desc["disallowed-aggregations"] = disallowed_aggregations
+            sample = {
+                "begin": bin_start_ms,
+                "end":   bin_end_ms,
+                "value": values[raw_name],
+            }
+            log_sample(FILE_ID, desc, names, sample)
+
+    # DIM metrics are meaningful when they are constant zero (DIM parked and
+    # never stepped) — that is an answer, not "no work done" — so opt out of
+    # the zero-valued-metric purge in finish_samples().
+    finish_samples(dont_delete=True)
+    print("Post-processing for rx-dim complete")
+
+
 SUBTOOL_HANDLERS = {
     "tcp-window": process_tcp_window,
+    "rx-dim": process_rx_dim,
 }
 
 

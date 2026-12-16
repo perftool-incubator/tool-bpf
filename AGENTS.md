@@ -17,6 +17,7 @@ Kernel-level tracing and performance analysis tool using bpftrace scripts for th
 | `subtools/tcp-window.bt` | bpftrace script capturing `tcp:tcp_probe` tracepoints |
 | `subtools/tx-burst.bt` | bpftrace script capturing `net:net_dev_queue` tracepoints |
 | `subtools/rx-dim.bt` | bpftrace script tracing `mlx5e_rx_dim_work()` to record DIM profile steps |
+| `rx-dim` post-processing | parses DIM steps into CDM metrics `profile-ix`, `steps-right`, `steps-left`, `tired` (1s bins, `cpu` breakout) |
 | `rickshaw.json` | Rickshaw integration: endpoint allow/block lists, file deployment, post-process script |
 | `workshop.json` | Engine image build requirements: bpftrace, libbpf, kernel BTF tools |
 | `tool-metadata.json` | Machine-readable description, subtool list, and CDM-indexed status (consumed by `crucible tools list`) |

@@ -69,13 +69,24 @@ Multiple subtools:
 
 Records every `mlx5e_rx_dim_work()` invocation — the mlx5e receive-queue Dynamic Interrupt Moderation work function. Each invocation is one DIM profile step; an early burst of steps followed by silence means DIM walked to its profile and parked there. Reads `struct dim` directly from kernel BTF (requires `CONFIG_DEBUG_INFO_BTF=y` and mlx5_core).
 
-Output format (one line per step, not CDM-indexed; parse with `bpftrace-boot-epoch-ms.txt` to get wall-clock times):
+Output format (one line per step; the post-processor bins events into 1-second CDM samples — parse with `bpftrace-boot-epoch-ms.txt` to get wall-clock times):
 
 ```
 nsecs cpu profile_ix mode tune_state steps_right steps_left tired
 ```
 
 `profile_ix` indexes the device's CQ-moderation profile table (mlx5e: ix0=2µs/256, ix1=8µs/128, ix2=16µs/64, ix3=32µs/64, ix4=64µs/64).
+
+CDM-indexed (binned into 1-second samples, breakout `cpu`):
+
+| Metric | Class | Aggregation | Meaning |
+|--------|-------|-------------|---------|
+| `profile-ix` | count | avg | DIM profile index in the bin (mlx5e table above) |
+| `steps-right` | count | sum | profile steps toward more coalescing in the bin |
+| `steps-left` | count | sum | profile steps toward less coalescing in the bin |
+| `tired` | boolean | max | 1 if DIM gave up stepping due to oscillation in the bin |
+
+`steps_right`/`steps_left` are cumulative per DIM instance, so the post-processor emits per-bin deltas (tracked per CPU; assumes one DIM instance per CPU, i.e. one pinned rx queue per interrupt — true for the pinned benchmark topology). `profile-ix`/`tired` are correct regardless of that assumption.
 
 ## Adding a new subtool
 

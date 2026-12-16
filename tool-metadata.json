@@ -40,10 +40,21 @@
     {
       "name": "rx-dim",
       "description": "Traces mlx5e_rx_dim_work() (the mlx5e receive-queue Dynamic Interrupt Moderation work function) with nanosecond timestamps and the resulting DIM profile index / mode / tune state, to observe when DIM steps and where it parks during receive-path tuning.",
-      "cdm_indexed": false,
+      "cdm_indexed": true,
       "output_files": [
         "rx-dim-stdout.txt.xz",
         "bpftrace-boot-epoch-ms.txt.xz"
+      ],
+      "cdm_sources": [
+        {
+          "source": "rx-dim",
+          "types": [
+            "profile-ix",
+            "steps-right",
+            "steps-left",
+            "tired"
+          ]
+        }
       ]
     }
   ]
